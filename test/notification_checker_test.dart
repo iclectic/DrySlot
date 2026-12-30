@@ -100,6 +100,65 @@ void main() {
   });
 
   group('WeatherNotificationChecker', () {
+    test('suppresses fallback alerts without starting cooldowns', () async {
+      final now = DateTime.now();
+      final start = now.add(const Duration(minutes: 10));
+      final end = start.add(const Duration(hours: 1));
+      final report = makeReport(now: now);
+      final base = const WeatherAdvisor().build(report, commuteWindows: const []);
+      final guidance = base.copyWith(
+        nextHour: base.nextHour.copyWith(
+          minutesUntilRain: 12,
+          maxPrecipitationMm: 0.8,
+        ),
+        commute: base.commute.copyWith(
+          windows: [
+            CommuteLeg(
+              id: 'morning',
+              label: 'Morning commute',
+              start: now,
+              end: start,
+              tone: AdviceTone.wait,
+              detail: 'Heavy rain',
+              summary: 'Heavy rain',
+              score: 25,
+            ),
+          ],
+        ),
+        dryWindow: base.dryWindow.copyWith(
+          isAvailable: true,
+          start: start,
+          end: end,
+          duration: const Duration(hours: 1),
+        ),
+      );
+      final checker = WeatherNotificationChecker(
+        notificationService: fakeService,
+        preferences: preferences,
+        notificationPreferences: const NotificationPreferences(
+          rainAlerts: true,
+          commuteWarnings: true,
+          dryWindowAlerts: true,
+          quietHoursEnabled: false,
+          quietStart: TimeOfDay(hour: 22, minute: 0),
+          quietEnd: TimeOfDay(hour: 7, minute: 0),
+        ),
+      );
+
+      await checker.evaluate(report.copyWith(usingFallback: true), guidance);
+
+      expect(fakeService.firedTitles, isEmpty);
+      expect(preferences.getKeys(), isEmpty);
+
+      await checker.evaluate(report, guidance);
+
+      expect(fakeService.firedTitles, [
+        'Rain in about 12 minutes',
+        'Morning commute looks rough',
+        'Dry window opening soon',
+      ]);
+    });
+
     test('does not fire when all alert types are disabled', () async {
       final now = DateTime(2026, 3, 15, 8);
       final report = makeReport(now: now);

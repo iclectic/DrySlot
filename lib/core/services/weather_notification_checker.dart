@@ -30,11 +30,14 @@ class WeatherNotificationChecker {
     WeatherReport report,
     WeatherGuidance guidance,
   ) async {
+    // Cached and demo forecasts are available for display during outages.
+    if (report.usingFallback) return;
+
     // Respect quiet hours — suppress all alerts.
     if (notificationPreferences.isInQuietHours) return;
 
     if (notificationPreferences.rainAlerts) {
-      await _checkRainApproaching(report, guidance);
+      await _checkRainApproaching(guidance);
     }
     if (notificationPreferences.commuteWarnings) {
       await _checkCommuteWarning(guidance);
@@ -48,10 +51,7 @@ class WeatherNotificationChecker {
   // Rain approaching in the next 15 minutes
   // ---------------------------------------------------------------------------
 
-  Future<void> _checkRainApproaching(
-    WeatherReport report,
-    WeatherGuidance guidance,
-  ) async {
+  Future<void> _checkRainApproaching(WeatherGuidance guidance) async {
     if (_isOnCooldown(_rainCooldownKey)) return;
 
     final nextHour = guidance.nextHour;
