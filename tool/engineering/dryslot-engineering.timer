@@ -1,0 +1,8 @@
+[Unit]
+Description=Check DrySlot's 48-hour engineering schedule
+
+[Timer]
+OnCalendar=*-*-* 09:17:00 UTC
+
+[Install]
+WantedBy=timers.target

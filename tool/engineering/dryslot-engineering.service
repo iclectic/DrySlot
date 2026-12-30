@@ -1,0 +1,10 @@
+[Unit]
+Description=DrySlot engineering cycle
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/src/DrySlot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/bash ./tool/engineering/run-cycle.sh
+TimeoutStartSec=95min
+UMask=0077
