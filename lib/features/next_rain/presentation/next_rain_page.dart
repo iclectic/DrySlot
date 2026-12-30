@@ -8,6 +8,8 @@ import '../../../core/widgets/atmospheric_scaffold.dart';
 import '../../../core/widgets/weather_state_guard.dart';
 import '../../weather_core/domain/weather_models.dart';
 
+const _wetThresholdMm = 0.08;
+
 class NextRainPage extends StatelessWidget {
   const NextRainPage({super.key});
 
@@ -15,189 +17,177 @@ class NextRainPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return AtmosphericScaffold(
       title: 'Next rain',
-      subtitle:
-          'Minute by minute where supported, otherwise the nearest useful breakdown.',
+      subtitle: 'Rainfall estimates by forecast time. Timing is approximate.',
       showBack: true,
       body: WeatherStateGuard(
-        builder: (context, ref, state, report, guidance) {
-          final slots = report.minutely.take(8).toList(growable: false);
-          final firstRain = slots
-              .where((slot) => slot.precipitationMm >= 0.08)
-              .firstOrNull;
-          final rainRun = _rainRun(slots);
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 120),
-            children: <Widget>[
-              AppSurfaceCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      guidance.nextHour.title,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      guidance.nextHour.detail,
-                      style: Theme.of(context).textTheme.bodyLarge,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      guidance.nextHour.departureAdvice,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: AppSurfaceCard(
-                      child: _MetricBlock(
-                        label: 'Rain start',
-                        value: firstRain == null
-                            ? 'Not showing'
-                            : formatClock(firstRain.time),
-                        detail: firstRain == null
-                            ? 'No meaningful rain showing in the next hour.'
-                            : 'Estimated from the next supported time slots.',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: AppSurfaceCard(
-                      child: _MetricBlock(
-                        label: 'Rain end',
-                        value: rainRun == null
-                            ? 'N/A'
-                            : formatClock(rainRun.end),
-                        detail: rainRun == null
-                            ? 'No continuous wet spell identified right now.'
-                            : 'Based on the same short-range forecast run.',
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              AppSurfaceCard(
-                child: _MetricBlock(
-                  label: 'Confidence',
-                  value: _confidenceLabel(report, slots),
-                  detail: _timelineLabel(slots),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text('Timeline', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 10),
-              ...slots.map(
-                (slot) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: AppSurfaceCard(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: <Widget>[
-                        SizedBox(
-                          width: 72,
-                          child: Text(
-                            formatClock(slot.time),
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        Expanded(
-                          child: LinearProgressIndicator(
-                            value: min(slot.precipitationMm / 1.2, 1),
-                            minHeight: 10,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 74,
-                          child: Text(
-                            formatRain(slot.precipitationMm),
-                            textAlign: TextAlign.end,
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+        builder: (context, ref, state, report, guidance) => NextRainTimeline(
+          forecasts: report.minutely,
+          nextHour: guidance.nextHour,
+          currentRainTime: report.current.precipitationMm >= _wetThresholdMm
+              ? report.current.time
+              : null,
+        ),
       ),
     );
   }
 }
 
-class _RainRun {
-  const _RainRun({required this.start, required this.end});
-
-  final DateTime start;
-  final DateTime end;
-}
-
-class _MetricBlock extends StatelessWidget {
-  const _MetricBlock({
-    required this.label,
-    required this.value,
-    required this.detail,
+class NextRainTimeline extends StatelessWidget {
+  const NextRainTimeline({
+    super.key,
+    required this.forecasts,
+    required this.nextHour,
+    this.currentRainTime,
   });
 
-  final String label;
-  final String value;
-  final String detail;
+  final List<MinuteForecast> forecasts;
+  final NextHourInsight nextHour;
+  final DateTime? currentRainTime;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final slots = forecasts.take(8).toList(growable: false);
+    final wet = _firstWetSlots(slots);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 120),
       children: <Widget>[
-        Text(label, style: Theme.of(context).textTheme.labelMedium),
-        const SizedBox(height: 10),
-        Text(value, style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 6),
-        Text(detail, style: Theme.of(context).textTheme.bodySmall),
+        if (_hasFourConsecutiveSlots(slots)) ...[
+          AppSurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  nextHour.title,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  nextHour.detail,
+                  style: Theme.of(context).textTheme.bodyLarge,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  nextHour.departureAdvice,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ] else if (currentRainTime case final time?) ...[
+          AppSurfaceCard(
+            child: Text(
+              'Rain reported at ${formatClock(time)}',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        AppSurfaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Rain in the forecast',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _rainSummary(slots, wet),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (wet.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                const Text('Rain may start or stop between readings.'),
+              ],
+            ],
+          ),
+        ),
+        if (slots.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text('Timeline', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          ...slots.map(
+            (slot) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: AppSurfaceCard(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: <Widget>[
+                    SizedBox(
+                      width: 72,
+                      child: Text(
+                        formatClock(slot.time),
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    Expanded(
+                      child: ExcludeSemantics(
+                        child: LinearProgressIndicator(
+                          value: min(slot.precipitationMm / 1.2, 1),
+                          minHeight: 10,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: 74,
+                      child: Text(
+                        _rainAmount(slot.precipitationMm),
+                        textAlign: TextAlign.end,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
-_RainRun? _rainRun(List<MinuteForecast> slots) {
-  final wet = slots
-      .where((slot) => slot.precipitationMm >= 0.08)
-      .toList(growable: false);
-  if (wet.isEmpty) {
-    return null;
+// The current adapters supply quarter-hour samples, sometimes derived from
+// hourly data. Their timestamps are not exact rain onset or clearance times.
+const _interval = Duration(minutes: 15);
+
+bool _hasFourConsecutiveSlots(List<MinuteForecast> slots) {
+  if (slots.length < 4) return false;
+  for (var i = 1; i < 4; i++) {
+    if (slots[i].time.difference(slots[i - 1].time) != _interval) return false;
   }
-  return _RainRun(start: wet.first.time, end: wet.last.time);
+  return true;
 }
 
-String _confidenceLabel(WeatherReport report, List<MinuteForecast> slots) {
-  if (slots.length >= 8 && report.sourceLabel.contains('OpenWeather')) {
-    return 'High';
+List<MinuteForecast> _firstWetSlots(List<MinuteForecast> slots) {
+  final wet = <MinuteForecast>[];
+  for (final slot in slots) {
+    if (slot.precipitationMm < _wetThresholdMm) {
+      if (wet.isNotEmpty) break;
+      continue;
+    }
+    if (wet.isNotEmpty && slot.time.difference(wet.last.time) != _interval) {
+      break;
+    }
+    wet.add(slot);
   }
-  if (slots.length >= 4) {
-    return 'Practical';
-  }
-  return 'Limited';
+  return wet;
 }
 
-String _timelineLabel(List<MinuteForecast> slots) {
-  if (slots.length < 2) {
-    return 'Very short-range detail is limited right now.';
-  }
-  final gap = slots[1].time.difference(slots[0].time).inMinutes;
-  return gap <= 5
-      ? 'Using minute-level forecast support.'
-      : 'Using the nearest supported short-range breakdown.';
+String _rainSummary(List<MinuteForecast> slots, List<MinuteForecast> wet) {
+  if (slots.isEmpty) return 'Short-range forecast unavailable';
+  if (wet.isEmpty) return 'No significant rain in the readings shown';
+  final first = formatClock(wet.first.time);
+  if (wet.length == 1) return 'Rain possible around $first';
+  return 'Wet readings from $first to ${formatClock(wet.last.time)}';
 }
 
-extension<T> on Iterable<T> {
-  T? get firstOrNull => isEmpty ? null : first;
+// Keep readings on opposite sides of the threshold visually distinct.
+String _rainAmount(double mm) {
+  if (mm > 0.04 && mm < _wetThresholdMm) return '<0.08 mm';
+  if (mm >= _wetThresholdMm && mm < 0.1) return '${mm.toStringAsFixed(2)} mm';
+  return formatRain(mm);
 }
